@@ -554,22 +554,23 @@ let audioCtx=null, masterGain=null, noiseBuf=null, echoSend=null, soundOn=true;
 const sampleBuffers={};
 let samplesPromise=null;
 const soundBtn=document.getElementById('soundBtn');
-soundBtn.addEventListener('click',()=>{
+soundBtn.addEventListener('click',async()=>{
   soundOn=!soundOn;
   soundBtn.textContent=soundOn?'صدای گوز: روشن':'صدای گوز: خاموش';
   soundBtn.classList.toggle('on',soundOn);
-  if(soundOn&&ensureAudio()) loadSamples();
+  if(soundOn&&await unlockAudio()) loadSamples();
 });
 // preload & decode the real samples on the first user gesture so the first fart is instant
-document.addEventListener('pointerdown',()=>{
-  if(soundOn&&ensureAudio()) loadSamples();
+document.addEventListener('pointerdown',async()=>{
+  if(soundOn&&await unlockAudio()) loadSamples();
 },{once:true});
 function ensureAudio(){
   try{
-    if(!audioCtx){
+    if(!audioCtx||audioCtx.state==='closed'){
       const AC=window.AudioContext||window.webkitAudioContext;
       if(!AC) return false;
       audioCtx=new AC();
+      samplesPromise=null;
       masterGain=audioCtx.createGain(); masterGain.gain.value=0.9; masterGain.connect(audioCtx.destination);
       buildEchoChain();
       const len=Math.floor(audioCtx.sampleRate*1.5);
@@ -577,8 +578,14 @@ function ensureAudio(){
       const d=noiseBuf.getChannelData(0);
       for(let i=0;i<len;i++) d[i]=Math.random()*2-1;
     }
-    if(audioCtx.state==='suspended') audioCtx.resume();
     return true;
+  }catch(e){ return false; }
+}
+async function unlockAudio(){
+  if(!ensureAudio()) return false;
+  try{
+    if(audioCtx.state!=='running') await audioCtx.resume();
+    return audioCtx.state==='running';
   }catch(e){ return false; }
 }
 function dataUriToBuffer(u){
@@ -647,9 +654,13 @@ const VOICE={
 function isEchoFart(tp){return tp.vol>=0.85||tp.dur>=1.25;}
 async function playFartSound(tp,typeKey){
   if(!soundOn) return;
-  if(!ensureAudio()) return;
+  if(!await unlockAudio()){
+    showToast('صدا فعال نشد؛ صدای مرورگر را بررسی کن و دوباره روی «گوز کن!» بزن.');
+    return;
+  }
   const key=typeKey||'classic';
   try{ await loadSamples(); }catch(e){}
+  if(!soundOn) return;
   const pool=SAMPLE_POOL[key]||SAMPLE_POOL.classic;
   let buf=null;
   for(let tries=0;tries<pool.length&&!buf;tries++){
@@ -1390,30 +1401,6 @@ function animate(){
   }
 }
 
-window.addEventListener('error',function(e){
-  var st=document.getElementById('stageTitle'); if(st) st.textContent='AUDIO-ERROR:'+e.message;
-});
-setTimeout(function(){
-  (async function(){
-    try{
-      var ok = ensureAudio();
-      if(!ok){ throw new Error('ensureAudio false'); }
-      await loadSamples();
-      var res = Object.keys(REAL_SAMPLES).map(function(k){
-        var b = sampleBuffers[k];
-        return k+':'+(b ? b.duration.toFixed(2)+'s' : 'FAIL');
-      }).join(' | ');
-      playFartSound(FART_TYPES.thunder,'thunder');
-      playFartSound(FART_TYPES.classic,'classic');
-      playFartSound(FART_TYPES.silent,'silent');
-      showToast('AUDIO-OK: '+res);
-      var st=document.getElementById('stageTitle'); if(st) st.textContent='AUDIO: '+res;
-    }catch(err){
-      showToast('AUDIO-ERROR:'+err.message);
-      var st2=document.getElementById('stageTitle'); if(st2) st2.textContent='AUDIO-ERROR:'+err.message;
-    }
-  })();
-},600);
 animate();
 </script>
 </body>
